@@ -1,0 +1,7 @@
+{
+  "name": "Dream Green",
+  "description": "An educational platform focusing on environment, sustainability, and cyber security with gamified rewards and AI-powered eco-scanning.",
+  "requestFramePermissions": [
+    "camera"
+  ]
+}

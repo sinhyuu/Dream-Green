@@ -1,0 +1,261 @@
+
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Assumed Data Model
+    // ===============================================================
+    //
+    // Collection: users
+    // Document ID: {userId} (Firebase Auth UID)
+    // Fields:
+    //   - uid: string (required) - Firebase Auth UID
+    //   - name: string (required) - Display name
+    //   - role: string (required, enum: ["student", "teacher"]) - User role
+    //   - streak: number (required) - Daily login streak
+    //   - xp: number (required) - Experience points
+    //   - leafPoints: number (required) - In-app currency
+    //   - badges: list (required) - List of earned badge IDs
+    //   - avatar: string (required) - URL to avatar image
+    //   - friends: list (required) - List of friend UIDs
+    //   - friendRequestsReceived: list (optional) - List of UIDs who sent requests
+    //   - friendRequestsSent: list (optional) - List of UIDs requests were sent to
+    //   - totalActions: number (required) - Total eco actions performed
+    //   - quizzesPassed: number (required) - Total quizzes passed
+    //   - createdAt: timestamp (optional) - Creation date
+    //
+    // Collection: posts
+    // Document ID: {postId}
+    // Fields:
+    //   - id: string (required)
+    //   - author: string (required)
+    //   - authorId: string (required)
+    //   - avatar: string (required)
+    //   - content: string (required)
+    //   - image: string (optional)
+    //   - timestamp: timestamp (required)
+    //   - reactions: map (optional)
+    //   - userReactions: map (optional)
+    //   - comments: list (optional)
+    //
+    // Collection: globalSettings
+    // Document ID: app-config
+    // Fields:
+    //   - announcement: map (required)
+    //   - maintenanceMode: boolean (required)
+    //   - featuredLessonId: string (optional)
+    //   - globalEcoGoal: map (required)
+    //
+    // ===============================================================
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+    
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isAuthenticated() &&
+        (request.auth.token.email == "chanthearysaing099@gmail.com" ||
+         (exists(/databases/$(database)/documents/users/$(request.auth.uid)) && 
+          get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin'));
+    }
+
+    function isTeacher() {
+      return isAuthenticated() && 
+        (exists(/databases/$(database)/documents/users/$(request.auth.uid)) && 
+         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'teacher');
+    }
+
+    function isValidUser(data) {
+      return data.keys().hasAll(['uid', 'name', 'role', 'streak', 'xp', 'leafPoints', 'avatar']) &&
+             data.keys().hasOnly(['uid', 'name', 'role', 'streak', 'xp', 'leafPoints', 'badges', 'avatar', 'friends', 'friendRequestsReceived', 'friendRequestsSent', 'totalActions', 'quizzesPassed', 'recycledCount', 'chatCount', 'totalReactionsReceived', 'savedLessonIds', 'completedLessonIds', 'createdAt']) &&
+             data.uid is string && data.uid.size() < 128 &&
+             data.name is string && data.name.size() > 0 && data.name.size() < 100 &&
+             data.role in ['student', 'teacher', 'admin'] &&
+             data.streak is number && data.streak >= 0 &&
+             data.xp is number && data.xp >= 0 &&
+             data.leafPoints is number && data.leafPoints >= 0 &&
+             data.avatar is string && data.avatar.size() < 512 &&
+             (!('badges' in data) || (data.badges is list && data.badges.size() < 50)) &&
+             (!('friends' in data) || (data.friends is list && data.friends.size() < 500)) &&
+             (!('totalActions' in data) || (data.totalActions is number && data.totalActions >= 0)) &&
+             (!('quizzesPassed' in data) || (data.quizzesPassed is number && data.quizzesPassed >= 0)) &&
+             (!('recycledCount' in data) || (data.recycledCount is number && data.recycledCount >= 0)) &&
+             (!('chatCount' in data) || (data.chatCount is number && data.chatCount >= 0)) &&
+             (!('totalReactionsReceived' in data) || (data.totalReactionsReceived is number && data.totalReactionsReceived >= 0)) &&
+             (!('friendRequestsReceived' in data) || (data.friendRequestsReceived is list && data.friendRequestsReceived.size() < 100)) &&
+             (!('friendRequestsSent' in data) || (data.friendRequestsSent is list && data.friendRequestsSent.size() < 100)) &&
+             (!('savedLessonIds' in data) || (data.savedLessonIds is list && data.savedLessonIds.size() < 1000)) &&
+             (!('completedLessonIds' in data) || (data.completedLessonIds is list && data.completedLessonIds.size() < 1000)) &&
+             (!('createdAt' in data) || (data.createdAt is string));
+    }
+
+    function isValidGlobalSettings(data) {
+      return data.keys().hasAll(['announcement', 'maintenanceMode', 'globalEcoGoal']) &&
+             data.keys().hasOnly(['id', 'announcement', 'maintenanceMode', 'featuredLessonId', 'globalEcoGoal']) &&
+             data.announcement is map &&
+             data.announcement.keys().hasAll(['message', 'type', 'active']) &&
+             data.announcement.message is string &&
+             data.announcement.type in ['info', 'warning', 'success'] &&
+             data.announcement.active is bool &&
+             data.maintenanceMode is bool &&
+             (!('featuredLessonId' in data) || data.featuredLessonId == null || data.featuredLessonId is string) &&
+             data.globalEcoGoal is map &&
+             data.globalEcoGoal.keys().hasAll(['target', 'current', 'label']) &&
+             data.globalEcoGoal.target is number &&
+             data.globalEcoGoal.current is number &&
+             data.globalEcoGoal.label is string;
+    }
+
+    function isValidPost(data) {
+      return data.keys().hasAll(['author', 'authorId', 'avatar', 'content', 'timestamp']) &&
+             data.keys().hasOnly(['author', 'authorId', 'authorRole', 'avatar', 'content', 'timestamp', 'image', 'lessonId', 'reactions', 'comments']) &&
+             data.author is string && data.author.size() > 0 && data.author.size() < 100 &&
+             data.authorId is string && data.authorId.size() < 128 &&
+             (!('authorRole' in data) || data.authorRole in ['student', 'teacher', 'admin']) &&
+             data.avatar is string && data.avatar.size() < 512 &&
+             data.content is string && data.content.size() < 5000 &&
+             data.timestamp is timestamp &&
+             (!('image' in data) || data.image == null || (data.image is string && data.image.size() < 512)) &&
+             (!('lessonId' in data) || data.lessonId == null || (data.lessonId is string && data.lessonId.size() < 128)) &&
+             (!('reactions' in data) || (data.reactions is map && data.reactions.size() < 50)) &&
+             (!('comments' in data) || (data.comments is list && data.comments.size() < 100));
+    }
+
+    function isValidActivity(data) {
+      return data.keys().hasAll(['userId', 'type', 'timestamp', 'pointsEarned']) &&
+             data.keys().hasOnly(['userId', 'type', 'timestamp', 'pointsEarned', 'details']) &&
+             data.userId is string && data.userId.size() < 128 &&
+             data.type is string && data.type.size() < 100 &&
+             data.timestamp is timestamp &&
+             data.pointsEarned is number &&
+             (!('details' in data) || data.details == null || (data.details is string && data.details.size() < 500));
+    }
+
+    function isValidLesson(data) {
+      return data.keys().hasAll(['teacherId', 'title', 'category', 'content', 'duration', 'quizzes']) &&
+             data.keys().hasOnly(['teacherId', 'title', 'category', 'content', 'duration', 'quizzes', 'createdAt', 'status']) &&
+             data.teacherId is string && data.teacherId.size() < 128 &&
+             data.title is string && data.title.size() > 0 && data.title.size() < 200 &&
+             data.category in ['Environment', 'CyberSecurity'] &&
+             data.content is string && data.content.size() < 10000 &&
+             data.duration is string && data.duration.size() < 20 &&
+             data.quizzes is list && data.quizzes.size() > 0 && data.quizzes.size() < 20 &&
+             (!('status' in data) || data.status in ['pending', 'approved']) &&
+             (!('createdAt' in data) || data.createdAt is timestamp);
+    }
+
+    function isValidArticle(data) {
+      return data.keys().hasAll(['authorId', 'title', 'category', 'snippet', 'content', 'duration', 'icon']) &&
+             data.keys().hasOnly(['authorId', 'title', 'category', 'snippet', 'content', 'duration', 'icon', 'createdAt', 'status']) &&
+             data.authorId is string && data.authorId.size() < 128 &&
+             data.title is string && data.title.size() > 0 && data.title.size() < 200 &&
+             data.category in ['Green', 'Safe', 'Lifestyle'] &&
+             data.snippet is string && data.snippet.size() < 500 &&
+             data.content is string && data.content.size() < 10000 &&
+             data.duration is string && data.duration.size() < 20 &&
+             data.icon is string && data.icon.size() < 20 &&
+             (!('status' in data) || data.status in ['pending', 'approved']) &&
+             (!('createdAt' in data) || data.createdAt is timestamp);
+    }
+
+    function isValidBadge(data) {
+      return data.keys().hasAll(['id', 'name', 'description', 'imageUrl', 'criteria']) &&
+             data.keys().hasOnly(['id', 'name', 'description', 'imageUrl', 'criteria']) &&
+             data.id is string && data.id.size() < 100 &&
+             data.name is string && data.name.size() > 0 && data.name.size() < 100 &&
+             data.description is string && data.description.size() < 500 &&
+             data.imageUrl is string && data.imageUrl.size() < 512 &&
+             data.criteria is string && data.criteria.size() < 500;
+    }
+
+    function isValidFriendRequest(data) {
+      return data.keys().hasAll(['senderUid', 'receiverUid', 'status', 'timestamp']) &&
+             data.keys().hasOnly(['id', 'senderUid', 'senderName', 'senderAvatar', 'receiverUid', 'status', 'timestamp']) &&
+             data.senderUid is string && data.senderUid.size() < 128 &&
+             data.receiverUid is string && data.receiverUid.size() < 128 &&
+             data.status in ['pending', 'accepted', 'declined'] &&
+             data.timestamp is timestamp &&
+             (!('senderName' in data) || data.senderName is string) &&
+             (!('senderAvatar' in data) || data.senderAvatar is string);
+    }
+
+    // ===============================================================
+    // Rules
+    // ===============================================================
+
+    match /users/{userId} {
+      allow read: if isAuthenticated();
+      allow create: if isOwner(userId) && isValidUser(request.resource.data) && 
+                     (request.resource.data.role in ['student', 'teacher'] || isAdmin());
+      allow update: if (isOwner(userId) && isValidUser(request.resource.data) && 
+                     (request.resource.data.role == resource.data.role || isAdmin())) || (isAdmin() && isValidUser(request.resource.data));
+      allow delete: if isAdmin();
+    }
+
+    match /posts/{postId} {
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated() && request.resource.data.authorId == request.auth.uid && isValidPost(request.resource.data);
+      allow update: if isAuthenticated() && (resource.data.authorId == request.auth.uid || isAdmin() || request.resource.data.diff(resource.data).affectedKeys().hasOnly(['reactions', 'comments'])) && isValidPost(request.resource.data);
+      allow delete: if isAuthenticated() && (resource.data.authorId == request.auth.uid || isAdmin());
+    }
+
+    match /activities/{activityId} {
+      allow read: if isAuthenticated() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow create: if isAuthenticated() && request.resource.data.userId == request.auth.uid && isValidActivity(request.resource.data);
+      allow update, delete: if isAdmin();
+    }
+
+    match /lessons/{lessonId} {
+      allow read: if isAuthenticated();
+      allow create: if (isTeacher() || isAdmin()) && request.resource.data.teacherId == request.auth.uid && isValidLesson(request.resource.data);
+      allow delete: if (isAuthenticated() && resource.data.teacherId == request.auth.uid) || isAdmin();
+      allow update: if isAdmin() || (isAuthenticated() && resource.data.teacherId == request.auth.uid && (!('status' in request.resource.data) || request.resource.data.status == resource.data.status));
+    }
+
+    match /articles/{articleId} {
+      allow read: if isAuthenticated();
+      allow create: if (isTeacher() || isAdmin()) && request.resource.data.authorId == request.auth.uid && isValidArticle(request.resource.data);
+      allow delete: if (isAuthenticated() && resource.data.authorId == request.auth.uid) || isAdmin();
+      allow update: if isAdmin() || (isAuthenticated() && resource.data.authorId == request.auth.uid && (!('status' in request.resource.data) || request.resource.data.status == resource.data.status));
+    }
+
+    match /badges/{badgeId} {
+      allow read: if isAuthenticated();
+      allow write: if isAdmin();
+    }
+
+    match /globalSettings/{settingsId} {
+      allow read: if isAuthenticated();
+      allow write: if isAdmin() && isValidGlobalSettings(request.resource.data);
+    }
+
+    match /friendRequests/{requestId} {
+      allow read: if isAuthenticated() && (resource.data.senderUid == request.auth.uid || resource.data.receiverUid == request.auth.uid);
+      allow create: if isAuthenticated() && request.resource.data.senderUid == request.auth.uid && request.resource.data.status == 'pending' && isValidFriendRequest(request.resource.data);
+      allow update: if isAuthenticated() && 
+                    (
+                      (resource.data.receiverUid == request.auth.uid && request.resource.data.status in ['accepted', 'declined'] && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])) ||
+                      (resource.data.senderUid == request.auth.uid && request.resource.data.status == 'pending' && isValidFriendRequest(request.resource.data))
+                    );
+      allow delete: if isAuthenticated() && (resource.data.senderUid == request.auth.uid || resource.data.receiverUid == request.auth.uid || isAdmin());
+    }
+
+    match /test/connection {
+      allow read: if true;
+    }
+
+    // Default deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

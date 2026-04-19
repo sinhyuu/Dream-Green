@@ -1,0 +1,169 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "User Profile",
+      "description": "Stores user information, stats, and role.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "description": "Firebase Auth UID" },
+        "name": { "type": "string", "description": "Display name" },
+        "role": { "type": "string", "enum": ["student", "teacher", "admin"], "description": "User role" },
+        "streak": { "type": "integer", "description": "Daily login streak" },
+        "xp": { "type": "integer", "description": "Experience points" },
+        "leafPoints": { "type": "integer", "description": "In-app currency" },
+        "badges": { "type": "array", "items": { "type": "string" }, "description": "List of earned badge IDs" },
+        "avatar": { "type": "string", "description": "URL to avatar image" },
+        "friends": { "type": "array", "items": { "type": "string" }, "description": "List of friend UIDs" },
+        "friendRequestsReceived": { "type": "array", "items": { "type": "string" }, "description": "List of UIDs who sent requests" },
+        "friendRequestsSent": { "type": "array", "items": { "type": "string" }, "description": "List of UIDs requests were sent to" },
+        "totalActions": { "type": "integer", "description": "Total eco actions performed" },
+        "quizzesPassed": { "type": "integer", "description": "Total quizzes passed" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "name", "role", "streak", "xp", "leafPoints", "badges", "avatar", "friends", "totalActions", "quizzesPassed"]
+    },
+    "Post": {
+      "title": "Community Post",
+      "description": "A post shared by a user in the community feed.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "author": { "type": "string" },
+        "authorId": { "type": "string" },
+        "authorRole": { "type": "string", "enum": ["student", "teacher", "admin"] },
+        "avatar": { "type": "string" },
+        "content": { "type": "string" },
+        "image": { "type": "string" },
+        "lessonId": { "type": "string", "description": "Optional reference to a lesson" },
+        "timestamp": { "type": "string", "format": "date-time" },
+        "reactions": { "type": "object" },
+        "comments": { "type": "array", "items": { "$ref": "Comment" } }
+      },
+      "required": ["author", "authorId", "avatar", "content", "timestamp"]
+    },
+    "Comment": {
+      "title": "Post Comment",
+      "description": "A comment on a community post.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "author": { "type": "string" },
+        "authorId": { "type": "string" },
+        "content": { "type": "string" },
+        "timestamp": { "type": "string", "format": "date-time" }
+      },
+      "required": ["author", "authorId", "content", "timestamp"]
+    },
+    "Activity": {
+      "title": "Eco Activity",
+      "description": "A record of an eco-friendly action performed by a user.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "type": { "type": "string", "description": "e.g., 'tree_planted', 'plastic_recycled'" },
+        "timestamp": { "type": "string", "format": "date-time" },
+        "pointsEarned": { "type": "integer" },
+        "details": { "type": "string" }
+      },
+      "required": ["userId", "type", "timestamp", "pointsEarned"]
+    },
+    "Lesson": {
+      "title": "Educational Lesson",
+      "description": "A lesson created by a teacher for students.",
+      "type": "object",
+      "properties": {
+        "teacherId": { "type": "string" },
+        "title": { "type": "string" },
+        "category": { "type": "string", "enum": ["Environment", "CyberSecurity"] },
+        "content": { "type": "string" },
+        "duration": { "type": "string" },
+        "quizzes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "question": { "type": "string" },
+              "options": { "type": "array", "items": { "type": "string" } },
+              "correctIndex": { "type": "integer" }
+            },
+            "required": ["question", "options", "correctIndex"]
+          }
+        }
+      },
+      "required": ["teacherId", "title", "category", "content", "duration", "quizzes"]
+    },
+    "Article": {
+      "title": "Educational Article",
+      "description": "An article about green living or cybersecurity.",
+      "type": "object",
+      "properties": {
+        "authorId": { "type": "string" },
+        "title": { "type": "string" },
+        "category": { "type": "string", "enum": ["Green", "Safe", "Lifestyle"] },
+        "snippet": { "type": "string" },
+        "content": { "type": "string" },
+        "duration": { "type": "string" },
+        "icon": { "type": "string" }
+      },
+      "required": ["authorId", "title", "category", "snippet", "content", "duration", "icon"]
+    },
+    "Badge": {
+      "title": "Achievement Badge",
+      "description": "A reference document for badges that can be earned.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "description": { "type": "string" },
+        "imageUrl": { "type": "string" },
+        "criteria": { "type": "string" }
+      },
+      "required": ["id", "name", "description", "imageUrl", "criteria"]
+    },
+    "FriendRequest": {
+      "title": "Friend Request",
+      "description": "A request sent from one user to another to become friends.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "description": "Usually senderUid_receiverUid" },
+        "senderUid": { "type": "string" },
+        "senderName": { "type": "string" },
+        "senderAvatar": { "type": "string" },
+        "receiverUid": { "type": "string" },
+        "status": { "type": "string", "enum": ["pending", "accepted", "declined"] },
+        "timestamp": { "type": "string", "format": "date-time" }
+      },
+      "required": ["senderUid", "receiverUid", "status", "timestamp"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": "UserProfile",
+      "description": "User profile documents"
+    },
+    "/posts/{postId}": {
+      "schema": "Post",
+      "description": "Community posts"
+    },
+    "/activities/{activityId}": {
+      "schema": "Activity",
+      "description": "User eco-activity logs"
+    },
+    "/lessons/{lessonId}": {
+      "schema": "Lesson",
+      "description": "Educational lessons"
+    },
+    "/articles/{articleId}": {
+      "schema": "Article",
+      "description": "Educational articles"
+    },
+    "/badges/{badgeId}": {
+      "schema": "Badge",
+      "description": "Badge definitions"
+    },
+    "/friendRequests/{requestId}": {
+      "schema": "FriendRequest",
+      "description": "Pending and processed friend requests"
+    }
+  }
+}
